@@ -1,4 +1,8 @@
+import hashlib
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from urllib.request import urlopen
 
 import h5py
 import pandas as pd
@@ -33,10 +37,58 @@ class BrickKilnDataset(SustainBenchDataset):
     _dataset_name = 'brick_kiln'
     _versions_dict = {  # TODO
         '1.0': {
-            'download_url': 'https://drive.google.com/drive/folders/1gW5Cm9FWHxUJjmNdvTRJSc41WlzPr9PW',
-            'compressed_size': 7
+            'download_url': 'https://zenodo.org/records/25543254/files/brick_kiln_v1.0.tar.gz?download=1',
+            'compressed_size': 6_858_546_477,
+            'sha256': '052e3402c755dafaf1568a5a19821b1c527101b9d888a9b093a31baf7708f12f',
         }
     }
+
+    def initialize_data_dir(self, root_dir, download):
+        # Brick Kiln v1.0 is a single archive, not a Google Drive folder.
+        version = self.version
+        if version not in self.versions_dict:
+            raise ValueError(f'Version {version} not supported. Must be in {self.versions_dict.keys()}.')
+        source = self.versions_dict[version]
+        root = Path(root_dir).expanduser()
+        directory_name = f'{self.dataset_name}_v{version}'
+        destination = root / directory_name
+        for existing in (destination, root / self.dataset_name):
+            if ((existing / 'list_eval_partition.csv').is_file()
+                    and any(existing.glob('examples_*.hdf5'))):
+                return str(existing)
+        if not download:
+            raise FileNotFoundError(
+                f'Brick Kiln v{version} was not found in {destination}. '
+                'Set download=True or download and extract the Zenodo archive into the data directory.'
+            )
+        if destination.exists():
+            raise FileExistsError(f'{destination} is incomplete. Move it aside before downloading again.')
+
+        from sustainbench.datasets.download_utils import extract_archive
+
+        root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(prefix='.brick-kiln-', dir=root) as temporary_dir:
+            archive = Path(temporary_dir) / f'{directory_name}.tar.gz'
+            digest = hashlib.sha256()
+            downloaded = 0
+            print(f'Downloading Brick Kiln v{version} from Zenodo to {root}...')
+            with urlopen(source['download_url'], timeout=120) as response, archive.open('wb') as output:
+                while True:
+                    chunk = response.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    digest.update(chunk)
+                    downloaded += len(chunk)
+            if downloaded != source['compressed_size'] or digest.hexdigest() != source['sha256']:
+                raise RuntimeError('The Brick Kiln download did not match the expected size and checksum.')
+            extract_archive(str(archive), temporary_dir)
+            extracted = Path(temporary_dir) / directory_name
+            if (not (extracted / 'list_eval_partition.csv').is_file()
+                    or not any(extracted.glob('examples_*.hdf5'))):
+                raise RuntimeError('The Brick Kiln archive is missing the expected dataset files.')
+            extracted.rename(destination)
+        return str(destination)
 
     def __init__(self, version=None, root_dir='data', download=False, split_scheme='official'):
         self._version = version
