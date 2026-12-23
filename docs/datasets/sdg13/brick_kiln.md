@@ -45,7 +45,7 @@ Documentation about the baseline model can be found [here](https://www.pnas.org/
 
 ## Download
 
-The data can be downloaded [here](https://drive.google.com/drive/folders/1gW5Cm9FWHxUJjmNdvTRJSc41WlzPr9PW).
+The data can be downloaded [here](https://doi.org/10.5281/zenodo.25543254).
 
 ## Notes
 
